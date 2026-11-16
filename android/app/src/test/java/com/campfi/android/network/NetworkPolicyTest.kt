@@ -33,6 +33,12 @@ class NetworkPolicyTest {
     }
 
     @Test
+    fun probeResolvesRelativeRedirects() {
+        val probe = NetworkProbe(ProbeTransport { ProbeResponse(302, "/login") }, URL("http://portal.example/check"))
+        assertEquals("http://portal.example/login", probe.check().redirectUrl)
+    }
+
+    @Test
     fun redirectNavigatorIsBounded() {
         val navigator = RedirectNavigator(3)
         assertTrue(navigator.canFollow(0))

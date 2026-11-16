@@ -37,7 +37,7 @@ class OneShotLoginService : Service() {
             try {
                 LoginOperation(this@OneShotLoginService).run(ssid, portalUrl)
             } finally {
-                stopSelf(startId)
+                stopSelf()
             }
         }
         return START_NOT_STICKY

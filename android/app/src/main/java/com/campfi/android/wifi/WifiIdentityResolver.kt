@@ -31,6 +31,13 @@ class WifiIdentityResolver(context: Context) {
                                 runCatching { connectivityManager.unregisterNetworkCallback(this) }
                             }
                         }
+
+                        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                            if (isTarget(network, expectedSsid) && continuation.isActive) {
+                                continuation.resume(network)
+                                runCatching { connectivityManager.unregisterNetworkCallback(this) }
+                            }
+                        }
                     }
                     try {
                         connectivityManager.registerNetworkCallback(request, callback)
@@ -61,7 +68,7 @@ class WifiIdentityResolver(context: Context) {
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
         if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false
         val actual = (capabilities.transportInfo as? WifiInfo)?.ssid?.trim('"')
-        return actual == null || actual == "<unknown ssid>" || actual == expectedSsid
+        return actual == expectedSsid
     }
 }
 

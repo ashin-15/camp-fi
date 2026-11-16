@@ -5,5 +5,6 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">connectivitycheck.gstatic.com</domain>
         <domain includeSubdomains="true">auth.iiitkottayam.ac.in</domain>
+        <domain includeSubdomains="false">172.16.222.1</domain>
     </domain-config>
 </network-security-config>

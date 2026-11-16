@@ -23,7 +23,8 @@ class MainActivity : ComponentActivity() {
     private val wifiPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { results ->
-        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
+        val granted = (results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) &&
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 results[Manifest.permission.NEARBY_WIFI_DEVICES] == true ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED)

@@ -14,6 +14,9 @@ import com.campfi.android.network.NetworkHttpClient
 import com.campfi.android.network.NetworkProbe
 import com.campfi.android.network.RedirectLimitException
 import com.campfi.android.network.HostNotAllowedException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 
 class PortalLoginEngine(
     private val vault: CredentialVault,
@@ -21,14 +24,14 @@ class PortalLoginEngine(
         NetworkProbe(AndroidProbeTransport(NetworkConnectionOpener(network)))
     },
 ) {
-    suspend fun login(profile: WifiProfile, network: Network, portalUrl: String): LoginResult {
+    suspend fun login(profile: WifiProfile, network: Network, portalUrl: String): LoginResult = withContext(Dispatchers.IO) {
         val credentials = vault.get(profile.id)
-            ?: return LoginResult(LoginStatus.INVALID_CONFIGURATION, message = "Credentials are not configured.")
+            ?: return@withContext LoginResult(LoginStatus.INVALID_CONFIGURATION, message = "Credentials are not configured.")
         if (credentials.username.isBlank() || credentials.password.isBlank() || profile.approvedHosts.isEmpty()) {
-            return LoginResult(LoginStatus.INVALID_CONFIGURATION, message = "Username, password, and approved hosts are required.")
+            return@withContext LoginResult(LoginStatus.INVALID_CONFIGURATION, message = "Username, password, and approved hosts are required.")
         }
 
-        return try {
+        try {
             val policy = ApprovedHostPolicy(profile.approvedHosts)
             policy.requireAllowed(portalUrl)
             val client = NetworkHttpClient(network, policy, cookies = com.campfi.android.network.CookieJar(credentials.cookies))
@@ -43,19 +46,19 @@ class PortalLoginEngine(
             }
 
             if (response.statusCode !in 200..399) {
-                return LoginResult(
+                return@withContext LoginResult(
                     LoginClassifier.fromHttpStatus(response.statusCode),
                     message = "Portal page returned HTTP ${response.statusCode}.",
                 )
             }
             val adapter = PortalAdapterFactory.select(profile.adapterType, response.body, response.url)
-                ?: return LoginResult(LoginStatus.UNSUPPORTED_PORTAL, message = "No configured adapter matched the portal.")
+                ?: return@withContext LoginResult(LoginStatus.UNSUPPORTED_PORTAL, message = "No configured adapter matched the portal.")
             val prepared = runCatching { adapter.prepareLogin(response.body, response.url) }.getOrElse {
-                return LoginResult(LoginStatus.PARSE_ERROR, adapterName = adapter.name, message = "The portal form could not be parsed.")
+                return@withContext LoginResult(LoginStatus.PARSE_ERROR, adapterName = adapter.name, message = "The portal form could not be parsed.")
             }
             val loginResponse = adapter.submitLogin(client, prepared, credentials)
             if (loginResponse.statusCode !in 200..399) {
-                return LoginResult(
+                return@withContext LoginResult(
                     LoginClassifier.fromHttpStatus(loginResponse.statusCode),
                     adapterName = adapter.name,
                     message = "Portal rejected the login request.",
@@ -64,7 +67,7 @@ class PortalLoginEngine(
 
             val verification = probeFactory(network).check()
             if (verification.status != com.campfi.android.network.ConnectivityStatus.INTERNET) {
-                return LoginResult(
+                return@withContext LoginResult(
                     LoginStatus.VERIFICATION_FAILED,
                     adapterName = adapter.name,
                     message = "Login submitted, but network-bound internet verification failed.",
@@ -77,6 +80,8 @@ class PortalLoginEngine(
                 message = "Internet access verified through the configured Wi-Fi network.",
                 verified = true,
             )
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: HostNotAllowedException) {
             LoginResult(LoginStatus.HOST_NOT_ALLOWED, message = "The portal URL or redirect is outside the approved host list.")
         } catch (_: RedirectLimitException) {
