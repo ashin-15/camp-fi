@@ -27,7 +27,7 @@ class NetworkProbe(
             response.statusCode == 204 -> ProbeResult(ConnectivityStatus.INTERNET, statusCode = 204)
             response.statusCode in 300..399 -> ProbeResult(
                 ConnectivityStatus.CAPTIVE,
-                response.location?.let { URL(probeUrl, it).toString() },
+                response.location?.takeIf { it.isNotBlank() }?.let { URL(probeUrl, it.trim()).toString() },
                 response.statusCode,
             )
             response.statusCode in 200..299 -> ProbeResult(ConnectivityStatus.CAPTIVE, statusCode = response.statusCode)
