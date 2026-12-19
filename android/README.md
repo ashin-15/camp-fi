@@ -8,7 +8,8 @@ This is a separate native Kotlin app; the Linux/Python implementation remains un
 - Enable the profile. The app registers a `WifiNetworkSuggestion` with `setIsAppInteractionRequired(true)`.
 - Android sends `ACTION_WIFI_NETWORK_SUGGESTION_POST_CONNECTION` after it connects. The receiver matches the SSID and dispatches one short login operation.
 - Requests use `Network.openConnection()` through the connected Wi-Fi `Network`, with host allowlisting and a maximum of three redirects.
-- A network-bound probe verifies internet access. The service/worker then exits; the suggestion remains installed for future reconnect events.
+- A network-bound probe verifies internet access. If the network is already online, the app reports that state without reading the password or recording a login. Offline, inconclusive, and captive responses without a usable redirect are reported separately.
+- After a login may have been submitted, the app retries verification on the same Wi-Fi network rather than resubmitting the form. Verification and pre-submission retries share the existing three-attempt limit. Cookies are saved only after internet access is verified. The service/worker then exits; the suggestion remains installed for future reconnect events.
 
 Credentials and cookies are encrypted with AES/GCM using a key held by Android Keystore. DataStore contains profile metadata and redacted status/history only. The app does not use accessibility automation, a VPN, root, continuous scanning, polling, periodic login, or a default keepalive timer.
 
@@ -22,6 +23,14 @@ From this directory, with Android SDK and Java 17 available:
 ./gradlew connectedAndroidTest
 ./gradlew installDebug
 ```
+
+The synthetic offline login regression also runs the actual Kotlin login, probe, HTTP, adapter, and retry code against stand-in network and storage objects. It requires a Kotlin compiler and its coroutines runtime; set `KOTLIN_LIB` if they are not in `/usr/share/kotlin/lib`:
+
+```bash
+./offline-tests/login-regression.sh
+```
+
+It does not contact a portal or use real credentials. Device verification is still needed for Android network and lifecycle behavior.
 
 The initial implementation targets API 29 and compiles against API 35. Android 13+ requires runtime Nearby Wi-Fi permission; the post-connection broadcast also requires location permission. The app requests those only when saving/enabling a profile.
 

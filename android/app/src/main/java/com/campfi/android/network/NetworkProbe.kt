@@ -33,7 +33,10 @@ class NetworkProbe(
             response.statusCode in 200..299 -> ProbeResult(ConnectivityStatus.CAPTIVE, statusCode = response.statusCode)
             else -> ProbeResult(ConnectivityStatus.UNKNOWN, statusCode = response.statusCode)
         }
-    }.getOrElse { ProbeResult(ConnectivityStatus.OFFLINE) }
+    }.getOrElse {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        ProbeResult(ConnectivityStatus.OFFLINE)
+    }
 }
 
 class AndroidProbeTransport(private val opener: NetworkConnectionOpener) : ProbeTransport {

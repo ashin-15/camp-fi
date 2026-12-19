@@ -98,6 +98,7 @@ class FortinetAdapter : PortalAdapter {
     ): NetworkResponse {
         val login = prepared as? FortinetPreparedLogin ?: error("Fortinet adapter received the wrong login")
         runCatching { client.get("${login.logoutUrl}?${login.magic}", followRedirects = false) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         return client.submit(
             "POST",
             login.loginUrl,
