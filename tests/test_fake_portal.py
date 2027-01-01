@@ -4,11 +4,13 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
+import httpx
 import pytest
 
 from camp_fi.keepalive import parse_js_keepalive, parse_keepalive
+from camp_fi.net import captive
 from camp_fi.net.captive import execute_login
-from camp_fi.net.probes import check_connectivity
+from camp_fi.net.probes import ConnectivityStatus, ProbeResult, check_connectivity
 
 PORT = 8080
 
@@ -305,3 +307,32 @@ def test_parse_keepalive_fallback_to_js():
     assert ki.url == "http://10.0.0.1/js-keepalive"
     assert ki.interval == 120
 
+
+
+@pytest.mark.parametrize("reply,checks,succeeded", [
+    ("<p>Signed in</p>", 3, True),
+    ('<form><input name="u"><input type="password" name="p"></form>', 1, False),
+])
+def test_login_rechecks_slow_gateway_without_resubmitting(monkeypatch, reply, checks, succeeded):
+    posts = []
+
+    def portal(request):
+        if request.method == "POST":
+            posts.append(request)
+            return httpx.Response(200, text=reply)
+        return httpx.Response(200, text='<form method="POST"><input name="u"><input type="password" name="p"></form>')
+
+    statuses = iter([ConnectivityStatus.CAPTIVE, ConnectivityStatus.CAPTIVE, ConnectivityStatus.INTERNET])
+    probes = []
+
+    def probe():
+        probes.append(1)
+        return ProbeResult(next(statuses))
+
+    monkeypatch.setattr(captive, "VERIFY_DELAYS_SECONDS", (0, 0, 0))
+    monkeypatch.setattr(captive, "build_http_client", lambda **kwargs: httpx.Client(transport=httpx.MockTransport(portal)))
+
+    result = execute_login("http://portal.local/login", "me", "secret", probe_fn=probe)
+
+    assert result.succeeded is succeeded
+    assert (len(posts), len(probes)) == (1, checks)

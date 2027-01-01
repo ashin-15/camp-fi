@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Login History**: Added private JSONL history persistence for captive portal detections and login attempts, plus a `camp-fi history` command for recent diagnostics.
 - **Native Android one-shot captive-portal app**: Added the `android/` Kotlin application with secure profile/credential storage, Wi-Fi suggestions, post-connection login events, network-bound portal adapters, bounded retries, history, Compose setup UI, and captive-portal/manual fallbacks.
 
+### Changed
+- **Faster captive portal sign-in**: The daemon checks for a configured Wi-Fi network every 3 seconds (was 10 to 30), reads the current SSID without triggering a Wi-Fi scan, and rechecks a just-joined offline network after 2 seconds, slowing to 10. Silent connectivity probes now overlap instead of each waiting for the previous timeout. After submitting a login, connectivity is rechecked for up to about 3 seconds before the attempt counts as failed, so a slow gateway no longer causes a backoff and a second submission.
+
 ### Fixed
+- **Portal name not found**: When the system DNS cannot find the portal's host name, login and keepalive requests ask the DNS servers provided by the Wi-Fi network (via NetworkManager). TLS certificates are still checked against the portal's original name.
 - **Android sign-in verification**: Report already-online and inconclusive connectivity results distinctly, reject blank portal redirects, and retry network-bound verification without resubmitting a possibly applied login.
 - **Android captive-portal detection and login**: Run portal network requests off the main thread, resolve relative probe redirects, allow HTTP to the approved IIITK portal IP, and require the connected Wi-Fi SSID to match the profile. Fixed a Wi-Fi permission result edge case, surfaced early detection failures in status, and corrected one-shot service shutdown after duplicate starts.
 - **Service startup and diagnostics**: Generate the user service from the invoking `camp-fi` executable, protect against rapid restart loops, and improve service, profile, and keyring diagnostics.

@@ -7,7 +7,7 @@
 1. **SSID Detection**: The daemon continuously checks your active Wi-Fi connection using `nmcli` (or `iwgetid` as a fallback).
 2. **Connectivity Probes**: If the active SSID matches a configured profile, it sends an HTTP request to standard connectivity endpoints (like `connectivitycheck.gstatic.com/generate_204`).
 3. **Portal Discovery**: If the probe is redirected (HTTP 302) or intercepted, the daemon knows it's behind a captive portal.
-4. **Auto-Login**: It fetches the portal page, automatically parses the HTML `<form>`, maps the username and password fields, and submits your securely stored credentials.
+4. **Auto-Login**: It fetches the portal page, automatically parses the HTML `<form>`, maps the username and password fields, and submits your securely stored credentials. If the system DNS cannot find the portal's name, `camp-fi` asks the DNS servers provided by the Wi-Fi network (requires `nmcli`).
 5. **Keepalive**: Upon successful login, it extracts any keepalive intervals (e.g., from `<meta http-equiv="refresh">`) and maintains your active session. Failed logins trigger an exponential backoff to prevent spamming the network.
 6. **Desktop Notifications (Optional)**: If `notify-send` (`libnotify`) is available, the daemon passively alerts you if authentication fails repeatedly (after 3 consecutive failures) and confirms when connectivity is restored. On headless or server systems without `notify-send`, notifications silently no-op.
 

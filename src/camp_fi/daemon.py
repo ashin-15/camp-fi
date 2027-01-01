@@ -20,6 +20,12 @@ from .session_store import write_private_json
 
 logger = logging.getLogger("camp-fi")
 
+# Seconds between local checks for a configured Wi-Fi network; no traffic is sent.
+SSID_POLL_SECONDS = 3
+# A just-joined network may not have an address yet, so the first rechecks are quick.
+OFFLINE_RETRY_SECONDS = 2
+MAX_OFFLINE_RETRY_SECONDS = 10
+
 def run_daemon(foreground: bool = False, stop_event: threading.Event | None = None):
     state = DaemonState()
     if stop_event is None:
@@ -36,14 +42,20 @@ def run_daemon(foreground: bool = False, stop_event: threading.Event | None = No
         # Signals can only be set from the main thread
         pass
 
+    last_ssid = None
+    offline_wait = OFFLINE_RETRY_SECONDS
+
     logger.info("Starting camp-fi daemon loop...")
 
     while not stop_event.is_set():
         config = load_config()
         ssid = get_current_ssid()
+        if ssid != last_ssid:
+            last_ssid = ssid
+            offline_wait = OFFLINE_RETRY_SECONDS
         if not ssid:
             logger.debug("No Wi-Fi SSID detected. Waiting...")
-            if stop_event.wait(10):
+            if stop_event.wait(SSID_POLL_SECONDS):
                 break
             continue
             
@@ -56,7 +68,7 @@ def run_daemon(foreground: bool = False, stop_event: threading.Event | None = No
                 
         if not active_profile_name:
             logger.debug("SSID '%s' does not match any configured profile. Waiting...", ssid)
-            if stop_event.wait(30):
+            if stop_event.wait(SSID_POLL_SECONDS):
                 break
             continue
             
@@ -86,6 +98,9 @@ def run_daemon(foreground: bool = False, stop_event: threading.Event | None = No
         write_private_json(get_live_state_path(), state.to_dict())
         now = time.time()
         
+        if probe.status in (ConnectivityStatus.INTERNET, ConnectivityStatus.CAPTIVE):
+            offline_wait = OFFLINE_RETRY_SECONDS
+
         if probe.status == ConnectivityStatus.INTERNET:
             state.reset_backoff()
             logger.debug("Internet connectivity verified (profile '%s').", active_profile_name)
@@ -93,7 +108,7 @@ def run_daemon(foreground: bool = False, stop_event: threading.Event | None = No
                 if state.keepalive_url:
                     logger.info("Pinging keepalive URL for profile '%s': %s", active_profile_name, state.keepalive_url)
                     try:
-                        with build_http_client(timeout=5.0, follow_redirects=True) as c:
+                        with build_http_client(timeout=5.0, follow_redirects=True, wifi_dns_fallback=True) as c:
                             c.get(state.keepalive_url)
                         logger.debug("Keepalive ping successful.")
                     except httpx.HTTPError as e:
@@ -129,5 +144,6 @@ def run_daemon(foreground: bool = False, stop_event: threading.Event | None = No
                     break
         else:
             logger.debug("Connectivity status: %s. Waiting...", probe.status.name)
-            if stop_event.wait(10):
+            if stop_event.wait(offline_wait):
                 break
+            offline_wait = min(offline_wait * 2, MAX_OFFLINE_RETRY_SECONDS)
