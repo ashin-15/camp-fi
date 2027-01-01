@@ -1,3 +1,5 @@
+import time
+
 import httpx
 
 from camp_fi.net.probes import (
@@ -119,3 +121,26 @@ def test_one_error_one_unexpected_is_unknown(monkeypatch):
     )
     res = check_connectivity(specs=_specs())
     assert res.status == ConnectivityStatus.UNKNOWN
+
+
+def test_silent_probes_overlap_and_keep_list_order(monkeypatch):
+    def handler(url):
+        if url == "http://last":
+            return _success_response()
+        time.sleep(0.4)
+        if url == "http://redirect":
+            response = _unexpected_response()
+            response.status_code, response.headers = 302, {"location": "http://portal.local/"}
+            return response
+        raise httpx.ConnectTimeout("probe timed out")
+
+    monkeypatch.setattr("camp_fi.net.probes.build_http_client", lambda **kwargs: _make_client(handler))
+    monkeypatch.setattr("camp_fi.net.probes.PROBE_STAGGER_SECONDS", 0.01)
+    monkeypatch.setattr("camp_fi.net.probes.PROBE_URLS", [])
+    names = ["silent1", "silent2", "silent3", "redirect", "last"]
+
+    start = time.monotonic()
+    res = check_connectivity(specs=[ProbeSpec(n, f"http://{n}") for n in names])
+
+    assert time.monotonic() - start < 1.0  # one after another takes 1.6 s
+    assert (res.status, res.probe_name) == (ConnectivityStatus.CAPTIVE, "redirect")

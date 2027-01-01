@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -8,13 +9,17 @@ from bs4 import BeautifulSoup
 
 from ..models import LoginResult, LoginStatus
 from ..portals.fortinet import FortinetAdapter
-from ..portals.generic_form import GenericFormAdapter
+from ..portals.generic_form import GenericFormAdapter, parse_login_form
 from ..portals.iiitk import IIITKAdapter
 from ..session_store import load_cookies, save_cookies
 from .http_client import build_http_client
 from .probes import ConnectivityStatus, check_connectivity
 
 logger = logging.getLogger("camp-fi")
+
+# Waits between checks that the gateway has opened, and the time all checks may take.
+VERIFY_DELAYS_SECONDS = (0.25, 0.5, 1.0)
+VERIFY_BUDGET_SECONDS = 3.0
 
 ADAPTERS = [FortinetAdapter(), IIITKAdapter(), GenericFormAdapter()]
 
@@ -27,7 +32,7 @@ def execute_login(
     verify: bool = True,
 ) -> LoginResult:
     """Execute portal login sequence and return a LoginResult."""
-    with build_http_client(follow_redirects=True, verify=verify) as client:
+    with build_http_client(follow_redirects=True, verify=verify, wifi_dns_fallback=True) as client:
         if cookies_path:
             load_cookies(client, cookies_path, redirect_url)
             
@@ -81,8 +86,16 @@ def execute_login(
             if cookies_path:
                 save_cookies(client, cookies_path)
                 
-            # Verify with probe
+            # A gateway may take a moment to open after accepting a login, so check
+            # again instead of resubmitting. Another login form means a rejection.
+            deadline = time.monotonic() + VERIFY_BUDGET_SECONDS
             probe = probe_fn()
+            if parse_login_form(login_resp.text, str(login_resp.url)) is None:
+                for delay in VERIFY_DELAYS_SECONDS:
+                    if probe.status == ConnectivityStatus.INTERNET or time.monotonic() + delay > deadline:
+                        break
+                    time.sleep(delay)
+                    probe = probe_fn()
             if probe.status == ConnectivityStatus.INTERNET:
                 logger.info("Login successful. Internet connectivity verified.")
                 keepalive = adapter.get_keepalive(client, login_resp.text, str(login_resp.url))

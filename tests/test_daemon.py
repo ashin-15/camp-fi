@@ -330,3 +330,37 @@ def test_daemon_writes_live_state(tmp_path, monkeypatch):
     assert data["active_profile"] == "test"
     assert data["last_status"] == "INTERNET"
     assert data["consecutive_failures"] == 0
+
+
+def test_daemon_notices_a_new_network_and_its_address_quickly():
+    config = AppConfig(profiles={"test": ProfileConfig(username="testuser", ssids=["TestSSID"])})
+    ssids = iter([None, "Home"] + ["TestSSID"] * 5)
+    stop_event = threading.Event()
+    waits = []
+
+    def wait(timeout):
+        waits.append(timeout)
+        if len(waits) == 7:
+            stop_event.set()
+        return stop_event.is_set()
+
+    with patch("camp_fi.daemon.load_config", return_value=config), \
+         patch("camp_fi.daemon.get_current_ssid", side_effect=ssids), \
+         patch("camp_fi.daemon.get_password", return_value="testpass"), \
+         patch("camp_fi.daemon.check_connectivity", return_value=ProbeResult(ConnectivityStatus.OFFLINE)), \
+         patch.object(stop_event, "wait", side_effect=wait):
+        camp_fi.daemon.run_daemon(stop_event=stop_event)
+
+    assert waits == [3, 3, 2, 4, 8, 10, 10]
+
+
+def test_ssid_lookup_does_not_wait_for_a_wifi_scan(monkeypatch):
+    from camp_fi.net import ssid
+
+    def run(command, **kwargs):
+        assert command[-2:] == ["--rescan", "no"]
+        return subprocess.CompletedProcess(command, 0, "no:Other\nyes:TestSSID\n")
+
+    monkeypatch.setattr(ssid.shutil, "which", lambda _: "/usr/bin/nmcli")
+    monkeypatch.setattr(ssid.subprocess, "run", run)
+    assert ssid.get_current_ssid() == "TestSSID"
